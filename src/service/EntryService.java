@@ -1,4 +1,3 @@
-
 package service;
 
 import exception.InvalidTicketException;
@@ -8,6 +7,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
+import model.Booking;
 import model.ParkingSlot;
 import model.ParkingTicket;
 
@@ -19,121 +19,117 @@ public class EntryService {
     private static final Map<String, String> ticketVehicleTypes =
             new HashMap<>();
 
+    private static final Map<String, Booking> ticketBookings =
+            new HashMap<>();
+
     private static int ticketCounter = 1001;
 
     private final SlotAllocationService allocationService;
+    private final BookingService bookingService;
 
     public EntryService() {
         allocationService =
                 ParkingService.getSharedAllocationService();
+
+        bookingService = new BookingService();
     }
 
+    // OPERATOR CONFIRMS CUSTOMER BOOKING AND RECORDS ENTRY
     public void recordEntry(Scanner sc) {
 
-        System.out.println("\n------ VEHICLE ENTRY ------");
+        System.out.println("\n------ CONFIRM VEHICLE ENTRY ------");
 
-        System.out.print("Enter vehicle registration number: ");
-        String vehicleNumber = sc.nextLine().trim();
+        System.out.print("Enter Booking ID: ");
+        String bookingId = sc.nextLine().trim();
 
-        if (vehicleNumber.isEmpty()) {
-            System.out.println("Vehicle number cannot be empty.");
+        if (bookingId.isEmpty()) {
+            System.out.println("Booking ID cannot be empty.");
             return;
         }
 
+        // Find customer's booking
+        Booking booking = bookingService.getBooking(bookingId);
+
+        if (booking == null) {
+            System.out.println("Booking not found.");
+            return;
+        }
+
+        // Only allocated bookings can enter
+        if (!booking.getStatus().equalsIgnoreCase("ALLOCATED")) {
+            System.out.println(
+                    "Booking is not ready for entry. Current status: "
+                    + booking.getStatus()
+            );
+            return;
+        }
+
+        String vehicleNumber = booking.getVehicleNumber();
+        String vehicleType = booking.getVehicleType();
+        String slotId = booking.getSlotId();
+
+        // Prevent duplicate active tickets
         for (ParkingTicket ticket : activeTickets) {
 
             if (ticket.getVehicleNumber().equalsIgnoreCase(vehicleNumber)
                     && ticket.getStatus().equalsIgnoreCase("ACTIVE")) {
 
-                System.out.println("This vehicle is already parked.");
+                System.out.println(
+                        "This vehicle is already parked."
+                );
                 return;
             }
-        }
-
-        System.out.print("Enter vehicle type (Car/Bike/EV): ");
-        String vehicleType = sc.nextLine().trim();
-
-        if (!vehicleType.equalsIgnoreCase("Car")
-                && !vehicleType.equalsIgnoreCase("Bike")
-                && !vehicleType.equalsIgnoreCase("EV")) {
-
-            System.out.println("Invalid vehicle type.");
-            return;
-        }
-
-        // Get available slots matching the vehicle type
-        List<ParkingSlot> matchingSlots =
-                allocationService.getAvailableSlots(vehicleType);
-
-        if (matchingSlots.isEmpty()) {
-            System.out.println(
-                    "No parking slot available for this vehicle."
-            );
-            return;
-        }
-
-        System.out.println("\nAvailable Slots:");
-
-        for (ParkingSlot slot : matchingSlots) {
-
-            System.out.println(
-                    slot.getSlotId() + " - " + slot.getSlotType()
-            );
-        }
-
-        System.out.print("Enter slot ID: ");
-        String slotId = sc.nextLine().trim();
-
-        ParkingSlot selectedSlot = null;
-
-        for (ParkingSlot slot : matchingSlots) {
-
-            if (slot.getSlotId().equalsIgnoreCase(slotId)) {
-                selectedSlot = slot;
-                break;
-            }
-        }
-
-        if (selectedSlot == null) {
-            System.out.println("Invalid or unavailable slot.");
-            return;
         }
 
         try {
 
-            // allocateSlot returns boolean
-            boolean allocated =
-                    allocationService.allocateSlot(selectedSlot);
+            // Verify the slot reserved by the booking
+            ParkingSlot slot =
+                    allocationService.findSlot(slotId);
 
-            if (!allocated) {
+            if (slot.isAvailable() || slot.isUnderMaintenance()) {
                 System.out.println(
-                        "This slot is no longer available."
+                        "The booked slot is no longer reserved or is under maintenance."
                 );
                 return;
             }
+
+            // IMPORTANT: Actual parking timer starts NOW
+            LocalDateTime entryTime = LocalDateTime.now();
 
             String ticketId = "SP" + ticketCounter++;
 
             ParkingTicket ticket = new ParkingTicket(
                     ticketId,
                     vehicleNumber,
-                    selectedSlot.getSlotId(),
-                    LocalDateTime.now()
+                    slotId,
+                    entryTime
             );
 
+            // Save ticket and related information in memory
             activeTickets.add(ticket);
             ticketVehicleTypes.put(ticketId, vehicleType);
+            ticketBookings.put(ticketId, booking);
+
+            // Update booking status
+            booking.setStatus("ACTIVE");
 
             System.out.println(
-                    "\nVehicle entry recorded successfully!"
+                    "\nVehicle entry confirmed successfully!"
             );
+
+            System.out.println("Booking ID: " + bookingId);
+            System.out.println("Vehicle Number: " + vehicleNumber);
+            System.out.println("Vehicle Type: " + vehicleType);
+            System.out.println("Allocated Slot: " + slotId);
 
             ticket.displayTicketDetails();
 
         } catch (Exception e) {
 
             System.out.println(
-                    "Unable to record vehicle entry: " + e.getMessage()
+                    "Unable to confirm vehicle entry: "
+                    + e.getMessage()
             );
         }
     }
@@ -170,7 +166,7 @@ public class EntryService {
         );
     }
 
-    // GET VEHICLE TYPE USING TICKET
+    // GET VEHICLE TYPE
     public static String getVehicleType(ParkingTicket ticket) {
 
         if (ticket == null) {
@@ -178,5 +174,15 @@ public class EntryService {
         }
 
         return ticketVehicleTypes.get(ticket.getTicketId());
+    }
+
+    // COMPLETE THE RELATED BOOKING AFTER EXIT
+    public static void completeBooking(String ticketId) {
+
+        Booking booking = ticketBookings.get(ticketId);
+
+        if (booking != null) {
+            booking.setStatus("COMPLETED");
+        }
     }
 }
