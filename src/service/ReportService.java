@@ -1,11 +1,8 @@
 
 package service;
 
-import java.util.List;
-
-import model.Customer;
-import model.ParkingTicket;
 import database.ReportDAO;
+import model.Customer;
 
 public class ReportService {
 
@@ -26,10 +23,7 @@ public class ReportService {
         System.out.println("Customer: " + customer.getName());
         System.out.println("Customer ID: " + customer.getUserId());
 
-        System.out.println(
-                "Customer-specific parking history is not yet "
-                        + "connected to database ownership records."
-        );
+        reportDAO.displayCustomerHistory(customer.getUserId());
     }
 
     // PARKING REPORT

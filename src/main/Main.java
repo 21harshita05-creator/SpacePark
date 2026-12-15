@@ -88,15 +88,12 @@ public class Main {
                     System.out.println("Invalid choice. Try again.");
             }
         }
-
-        // Do not close Scanner before application exits.
     }
 
     // USER REGISTRATION
     private static void registerUser() {
 
         System.out.println("\n------ USER REGISTRATION ------");
-
         auth.registerUser(sc);
     }
 
@@ -128,7 +125,6 @@ public class Main {
             }
 
         } catch (InvalidUserException e) {
-
             System.out.println(e.getMessage());
         }
     }
@@ -183,7 +179,9 @@ public class Main {
                 case 7:
                     System.out.println(
                             "\n------ GENERATE PARKING BILL ------");
-                    exitService.recordExit(sc);
+
+                    // Customer can exit without operator login
+                    exitService.recordExit(sc, customer);
                     break;
 
                 case 8:
@@ -345,20 +343,3 @@ public class Main {
         }
     }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

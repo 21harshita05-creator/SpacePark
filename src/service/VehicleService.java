@@ -1,23 +1,26 @@
 
 package service;
 
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Scanner;
 
+import database.VehicleDAO;
 import model.Vehicle;
 import model.Customer;
 import model.Car;
 import model.Bike;
 import model.ElectricVehicle;
-
 import exception.DuplicateVehicleException;
 
 public class VehicleService {
 
     private ArrayList<Vehicle> vehicles;
+    private VehicleDAO vehicleDAO;
 
     public VehicleService() {
         vehicles = new ArrayList<Vehicle>();
+        vehicleDAO = new VehicleDAO();
     }
 
     // ADD VEHICLE
@@ -38,28 +41,24 @@ public class VehicleService {
             return;
         }
 
-        // Check Duplicate Registration Number
         try {
-            checkDuplicateVehicle(registrationNumber);
-        }
-        catch (DuplicateVehicleException e) {
-            System.out.println(e.getMessage());
+            if (vehicleDAO.findByRegistration(registrationNumber) != null) {
+                System.out.println("This vehicle is already registered!");
+                return;
+            }
+        } catch (SQLException e) {
+            System.out.println("Could not check vehicle: " + e.getMessage());
             return;
         }
 
         System.out.print("Enter Vehicle Brand: ");
         String brand = sc.nextLine().trim();
 
-        if (brand.isEmpty()) {
-            System.out.println("Brand cannot be empty.");
-            return;
-        }
-
         System.out.print("Enter Vehicle Model: ");
         String model = sc.nextLine().trim();
 
-        if (model.isEmpty()) {
-            System.out.println("Model cannot be empty.");
+        if (brand.isEmpty() || model.isEmpty()) {
+            System.out.println("Brand and model cannot be empty.");
             return;
         }
 
@@ -67,25 +66,37 @@ public class VehicleService {
         System.out.println("1. Car");
         System.out.println("2. Bike");
         System.out.println("3. Electric Vehicle");
-
         System.out.print("Enter choice: ");
 
         int choice;
 
         try {
             choice = Integer.parseInt(sc.nextLine().trim());
-        }
-        catch (NumberFormatException e) {
+        } catch (NumberFormatException e) {
             System.out.println("Invalid vehicle type.");
             return;
         }
 
-        // Generate Vehicle ID
-        int vehicleId = vehicles.size() + 1001;
+        int vehicleId = 1001;
 
-        // Owner ID is String
+        try {
+            ArrayList<Vehicle> allVehicles = new ArrayList<>(
+                    vehicleDAO.findAll()
+            );
+
+            for (Vehicle v : allVehicles) {
+                if (v.getVehicleId() >= vehicleId) {
+                    vehicleId = v.getVehicleId() + 1;
+                }
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Could not generate vehicle ID: "
+                    + e.getMessage());
+            return;
+        }
+
         String ownerId = customer.getUserId();
-
         Vehicle vehicle;
 
         try {
@@ -93,37 +104,23 @@ public class VehicleService {
             switch (choice) {
 
                 case 1:
-
                     System.out.print("Enter Number of Seats: ");
                     int seats = Integer.parseInt(sc.nextLine().trim());
 
-                    vehicle = new Car(
-                            vehicleId,
-                            registrationNumber,
-                            ownerId,
-                            brand,
-                            model,
-                            seats
-                    );
+                    vehicle = new Car(vehicleId, registrationNumber,
+                            ownerId, brand, model, seats);
                     break;
 
                 case 2:
-
                     System.out.print("Enter Engine Capacity (CC): ");
-                    int engineCapacity = Integer.parseInt(sc.nextLine().trim());
+                    int engineCapacity =
+                            Integer.parseInt(sc.nextLine().trim());
 
-                    vehicle = new Bike(
-                            vehicleId,
-                            registrationNumber,
-                            ownerId,
-                            brand,
-                            model,
-                            engineCapacity
-                    );
+                    vehicle = new Bike(vehicleId, registrationNumber,
+                            ownerId, brand, model, engineCapacity);
                     break;
 
                 case 3:
-
                     System.out.print("Enter Battery Capacity (kWh): ");
                     double batteryCapacity =
                             Double.parseDouble(sc.nextLine().trim());
@@ -132,15 +129,9 @@ public class VehicleService {
                     int batteryPercentage =
                             Integer.parseInt(sc.nextLine().trim());
 
-                    vehicle = new ElectricVehicle(
-                            vehicleId,
-                            registrationNumber,
-                            ownerId,
-                            brand,
-                            model,
-                            batteryCapacity,
-                            batteryPercentage
-                    );
+                    vehicle = new ElectricVehicle(vehicleId,
+                            registrationNumber, ownerId, brand, model,
+                            batteryCapacity, batteryPercentage);
                     break;
 
                 default:
@@ -148,18 +139,23 @@ public class VehicleService {
                     return;
             }
 
-            vehicles.add(vehicle);
+            boolean saved = vehicleDAO.save(vehicle);
 
-            System.out.println("\nVehicle added successfully!");
+            if (saved) {
+                vehicles.add(vehicle);
+                System.out.println("\nVehicle saved successfully in MySQL!");
+                vehicle.displayVehicleDetails();
+            } else {
+                System.out.println("Vehicle could not be saved.");
+            }
 
-            vehicle.displayVehicleDetails();
-
-        }
-        catch (NumberFormatException e) {
+        } catch (NumberFormatException e) {
             System.out.println("Please enter valid numeric details.");
-        }
-        catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException e) {
             System.out.println("Invalid vehicle details: " + e.getMessage());
+        } catch (SQLException e) {
+            System.out.println("Database error while saving vehicle: "
+                    + e.getMessage());
         }
     }
 
@@ -167,21 +163,16 @@ public class VehicleService {
     public void checkDuplicateVehicle(String registrationNumber)
             throws DuplicateVehicleException {
 
-        if (registrationNumber == null
-                || registrationNumber.trim().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Registration number cannot be empty.");
-        }
-
-        for (Vehicle vehicle : vehicles) {
-
-            if (vehicle.getRegistrationNumber()
-                    .equalsIgnoreCase(registrationNumber.trim())) {
-
+        try {
+            if (vehicleDAO.findByRegistration(registrationNumber) != null) {
                 throw new DuplicateVehicleException(
                         "This vehicle is already registered!"
                 );
             }
+        } catch (SQLException e) {
+            throw new IllegalStateException(
+                    "Could not check vehicle database.", e
+            );
         }
     }
 
@@ -195,20 +186,23 @@ public class VehicleService {
 
         System.out.println("\n========== MY VEHICLES ==========");
 
-        boolean found = false;
+        try {
+            ArrayList<Vehicle> customerVehicles =
+                    new ArrayList<>(
+                            vehicleDAO.findByOwnerId(customer.getUserId())
+                    );
 
-        for (Vehicle vehicle : vehicles) {
-
-            if (vehicle.getOwnerId()
-                    .equalsIgnoreCase(customer.getUserId())) {
-
-                vehicle.displayVehicleDetails();
-                found = true;
+            if (customerVehicles.isEmpty()) {
+                System.out.println("No vehicles registered yet.");
+                return;
             }
-        }
 
-        if (!found) {
-            System.out.println("No vehicles registered yet.");
+            for (Vehicle vehicle : customerVehicles) {
+                vehicle.displayVehicleDetails();
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Could not load vehicles: " + e.getMessage());
         }
     }
 
@@ -217,18 +211,32 @@ public class VehicleService {
 
         System.out.println("\n========== ALL REGISTERED VEHICLES ==========");
 
-        if (vehicles.isEmpty()) {
-            System.out.println("No vehicles registered.");
-            return;
-        }
+        try {
+            ArrayList<Vehicle> allVehicles =
+                    new ArrayList<>(vehicleDAO.findAll());
 
-        for (Vehicle vehicle : vehicles) {
-            vehicle.displayVehicleDetails();
+            if (allVehicles.isEmpty()) {
+                System.out.println("No vehicles registered.");
+                return;
+            }
+
+            for (Vehicle vehicle : allVehicles) {
+                vehicle.displayVehicleDetails();
+            }
+
+        } catch (SQLException e) {
+            System.out.println("Could not load vehicles: " + e.getMessage());
         }
     }
 
     // GET ALL VEHICLES
     public ArrayList<Vehicle> getAllVehicles() {
-        return new ArrayList<Vehicle>(vehicles);
+
+        try {
+            return new ArrayList<>(vehicleDAO.findAll());
+        } catch (SQLException e) {
+            System.out.println("Could not load vehicles: " + e.getMessage());
+            return new ArrayList<>();
+        }
     }
 }

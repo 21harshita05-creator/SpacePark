@@ -12,23 +12,19 @@ public class Booking {
     private LocalDateTime bookingTime;
     private String status;
 
-    // Parameterized Constructor
     public Booking(String bookingId, String vehicleNumber,
                    String vehicleType) {
 
         if (bookingId == null || bookingId.trim().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Booking ID cannot be empty.");
+            throw new IllegalArgumentException("Booking ID cannot be empty.");
         }
 
         if (vehicleNumber == null || vehicleNumber.trim().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Vehicle number cannot be empty.");
+            throw new IllegalArgumentException("Vehicle number cannot be empty.");
         }
 
         if (vehicleType == null || vehicleType.trim().isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Vehicle type cannot be empty.");
+            throw new IllegalArgumentException("Vehicle type cannot be empty.");
         }
 
         this.bookingId = bookingId;
@@ -39,7 +35,6 @@ public class Booking {
         this.status = "PENDING";
     }
 
-    // Getters
     public String getBookingId() {
         return bookingId;
     }
@@ -64,7 +59,6 @@ public class Booking {
         return status;
     }
 
-    // Setters
     public void setSlotId(String slotId) {
         this.slotId = slotId;
     }
@@ -73,10 +67,12 @@ public class Booking {
         this.status = status;
     }
 
-    // Display Booking Details
+    public void setBookingTime(LocalDateTime bookingTime) {
+        this.bookingTime = bookingTime;
+    }
+
     @Override
     public String toString() {
-
         return "Booking ID: " + bookingId
                 + " | Vehicle: " + vehicleNumber
                 + " | Type: " + vehicleType

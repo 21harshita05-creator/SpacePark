@@ -1,7 +1,10 @@
 
 package service;
 
+import database.BookingDAO;
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Scanner;
 import model.Booking;
@@ -16,6 +19,7 @@ public class BookingService {
     private final SlotAllocationService allocationService;
     private final QueueManager queueManager;
     private final Map<String, Booking> bookings;
+    private final BookingDAO bookingDAO;
 
     // Default constructor used by Main.java and ParkingService
     public BookingService() {
@@ -31,7 +35,11 @@ public class BookingService {
             SlotAllocationService allocationService,
             QueueManager queueManager) {
 
-        this(allocationService, queueManager, new LinkedHashMap<>());
+        this(
+            allocationService,
+            queueManager,
+            new LinkedHashMap<>()
+        );
     }
 
     // Internal constructor
@@ -48,6 +56,32 @@ public class BookingService {
         this.allocationService = allocationService;
         this.queueManager = queueManager;
         this.bookings = bookings;
+        this.bookingDAO = new BookingDAO();
+
+        // Load previously saved bookings from MySQL
+        loadBookingsFromDatabase();
+    }
+
+    // LOAD BOOKINGS FROM DATABASE
+    private synchronized void loadBookingsFromDatabase() {
+
+        try {
+            List<Booking> savedBookings = bookingDAO.findAll();
+
+            for (Booking booking : savedBookings) {
+
+                String normalizedId =
+                        booking.getBookingId().trim().toUpperCase();
+
+                bookings.put(normalizedId, booking);
+            }
+
+        } catch (SQLException e) {
+
+            System.out.println(
+                    "Could not load bookings from database: "
+                    + e.getMessage());
+        }
     }
 
     // CREATE BOOKING THROUGH CUSTOMER MENU
@@ -71,10 +105,20 @@ public class BookingService {
         String vehicleType = sc.nextLine().trim();
 
         try {
+
             return createBooking(
-                    bookingId, vehicleNumber, vehicleType);
+                    bookingId,
+                    vehicleNumber,
+                    vehicleType
+            );
 
         } catch (IllegalArgumentException e) {
+
+            System.out.println(e.getMessage());
+            return null;
+
+        } catch (IllegalStateException e) {
+
             System.out.println(e.getMessage());
             return null;
         }
@@ -103,38 +147,84 @@ public class BookingService {
         String normalizedBookingId =
                 bookingId.toUpperCase();
 
+        // Check duplicate in memory
         if (bookings.containsKey(normalizedBookingId)) {
+
             throw new IllegalArgumentException(
                     "Booking ID already exists: " + bookingId);
         }
 
-        Booking booking = new Booking(
-                bookingId, vehicleNumber, vehicleType);
+        try {
 
-        ParkingSlot slot =
-                allocationService.allocateSlot(vehicleType);
+            // Check duplicate in MySQL
+            if (bookingDAO.findById(bookingId) != null) {
 
-        if (slot != null) {
+                throw new IllegalArgumentException(
+                        "Booking ID already exists: " + bookingId);
+            }
 
-            booking.setSlotId(slot.getSlotId());
-            booking.setStatus("ALLOCATED");
+            // Create booking object
+            Booking booking = new Booking(
+                    bookingId,
+                    vehicleNumber,
+                    vehicleType
+            );
+
+            // Allocate parking slot
+            ParkingSlot slot =
+                    allocationService.allocateSlot(vehicleType);
+
+            boolean waiting = false;
+
+            if (slot != null) {
+
+                booking.setSlotId(slot.getSlotId());
+                booking.setStatus("ALLOCATED");
+
+                System.out.println(
+                        "Slot allocated successfully: "
+                        + slot.getSlotId());
+
+            } else {
+
+                booking.setStatus("WAITING");
+                waiting = true;
+
+                System.out.println(
+                        "No matching slot available. "
+                        + "Booking will be added to waiting queue.");
+            }
+
+            // Save booking in MySQL
+            boolean saved = bookingDAO.save(booking);
+
+            if (!saved) {
+
+                throw new IllegalStateException(
+                        "Booking could not be saved in database.");
+            }
+
+            // Add to memory only after successful database save
+            bookings.put(normalizedBookingId, booking);
+
+            // Add waiting booking to queue after successful save
+            if (waiting) {
+                queueManager.addToQueue(booking);
+            }
 
             System.out.println(
-                    "Slot allocated successfully: "
-                    + slot.getSlotId());
+                    "Booking saved successfully in database!");
 
-        } else {
+            return booking;
 
-            queueManager.addToQueue(booking);
+        } catch (SQLException e) {
 
             System.out.println(
-                    "No matching slot available. "
-                    + "Booking added to waiting queue.");
+                    "Database error: " + e.getMessage());
+
+            throw new IllegalStateException(
+                    "Unable to create booking.", e);
         }
-
-        bookings.put(normalizedBookingId, booking);
-
-        return booking;
     }
 
     // GET BOOKING
@@ -145,7 +235,8 @@ public class BookingService {
         }
 
         return bookings.get(
-                bookingId.trim().toUpperCase());
+                bookingId.trim().toUpperCase()
+        );
     }
 
     // PROCESS WAITING QUEUE
@@ -155,14 +246,39 @@ public class BookingService {
 
             Booking allocated =
                     queueManager.processNextRequest(
-                            allocationService);
+                            allocationService
+                    );
 
             if (allocated == null) {
                 break;
             }
 
-            System.out.println(
-                    "Waiting booking allocated: " + allocated);
+            try {
+
+                // Update booking status in database
+                boolean updated = bookingDAO.updateStatus(
+                        allocated.getBookingId(),
+                        "ALLOCATED"
+                );
+
+                if (updated) {
+
+                    System.out.println(
+                            "Waiting booking allocated: "
+                            + allocated);
+
+                } else {
+
+                    System.out.println(
+                            "Booking status could not be updated.");
+                }
+
+            } catch (SQLException e) {
+
+                System.out.println(
+                        "Database error while updating booking: "
+                        + e.getMessage());
+            }
         }
     }
 
@@ -171,13 +287,27 @@ public class BookingService {
 
         System.out.println("===== BOOKINGS =====");
 
-        if (bookings.isEmpty()) {
-            System.out.println("No bookings found.");
-            return;
-        }
+        try {
 
-        for (Booking booking : bookings.values()) {
-            System.out.println(booking);
+            List<Booking> savedBookings =
+                    bookingDAO.findAll();
+
+            if (savedBookings.isEmpty()) {
+
+                System.out.println("No bookings found.");
+                return;
+            }
+
+            for (Booking booking : savedBookings) {
+
+                System.out.println(booking);
+            }
+
+        } catch (SQLException e) {
+
+            System.out.println(
+                    "Could not display bookings: "
+                    + e.getMessage());
         }
     }
 }

@@ -8,37 +8,42 @@ import java.sql.SQLException;
 public class DBConnection {
 
     private DBConnection() {
+        // Prevent object creation
     }
 
     public static Connection getConnection() throws SQLException {
 
-        String url = DatabaseConfig.getUrl();
-        String username = DatabaseConfig.getUsername();
-        String password = DatabaseConfig.getPassword();
-
         try {
             Class.forName("com.mysql.cj.jdbc.Driver");
+
         } catch (ClassNotFoundException e) {
+
             throw new SQLException(
-                    "MySQL JDBC Driver not found.", e
+                    "MySQL JDBC Driver not found. Check your library!",
+                    e
             );
         }
 
         return DriverManager.getConnection(
-                url, username, password
+                DatabaseConfig.getUrl(),
+                DatabaseConfig.getUser(),
+                DatabaseConfig.getPassword()
         );
     }
 
     public static boolean testConnection() {
 
         try (Connection connection = getConnection()) {
+
             System.out.println("Database connected successfully!");
             return true;
 
         } catch (SQLException e) {
+
             System.out.println(
                     "Database connection failed: " + e.getMessage()
             );
+
             return false;
         }
     }

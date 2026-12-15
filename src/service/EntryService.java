@@ -1,6 +1,7 @@
 
 package service;
 
+import database.ParkingTicketDAO;
 import exception.InvalidTicketException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -23,19 +24,21 @@ public class EntryService {
     private static final Map<String, Booking> ticketBookings =
             new HashMap<>();
 
-    private static int ticketCounter = 1001;
+    private static final ParkingTicketDAO ticketDAO =
+            new ParkingTicketDAO();
 
     private final SlotAllocationService allocationService;
     private final BookingService bookingService;
 
     public EntryService() {
+
         allocationService =
                 ParkingService.getSharedAllocationService();
 
         bookingService = new BookingService();
     }
 
-    // OPERATOR CONFIRMS CUSTOMER BOOKING AND RECORDS ENTRY
+    // Confirm vehicle entry and save ticket in MySQL
     public void recordEntry(Scanner sc) {
 
         System.out.println("\n------ CONFIRM VEHICLE ENTRY ------");
@@ -48,7 +51,6 @@ public class EntryService {
             return;
         }
 
-        // Find customer's booking
         Booking booking = bookingService.getBooking(bookingId);
 
         if (booking == null) {
@@ -56,7 +58,6 @@ public class EntryService {
             return;
         }
 
-        // Only allocated bookings can enter
         if (!booking.getStatus().equalsIgnoreCase("ALLOCATED")) {
             System.out.println(
                     "Booking is not ready for entry. Current status: "
@@ -69,36 +70,32 @@ public class EntryService {
         String vehicleType = booking.getVehicleType();
         String slotId = booking.getSlotId();
 
-        // Prevent duplicate active tickets
-        for (ParkingTicket ticket : activeTickets) {
+        // Check MySQL for an existing active ticket
+        ParkingTicket existingTicket =
+                ticketDAO.getActiveTicketByVehicleNumber(vehicleNumber);
 
-            if (ticket.getVehicleNumber().equalsIgnoreCase(vehicleNumber)
-                    && ticket.getStatus().equalsIgnoreCase("ACTIVE")) {
-
-                System.out.println(
-                        "This vehicle is already parked."
-                );
-                return;
-            }
+        if (existingTicket != null) {
+            System.out.println("This vehicle is already parked.");
+            return;
         }
 
         try {
 
-            // Verify the slot reserved by the booking
-            ParkingSlot slot =
-                    allocationService.findSlot(slotId);
+            ParkingSlot slot = allocationService.findSlot(slotId);
 
-            if (slot.isAvailable() || slot.isUnderMaintenance()) {
+            if (slot == null || slot.isAvailable()
+                    || slot.isUnderMaintenance()) {
+
                 System.out.println(
-                        "The booked slot is no longer reserved or is under maintenance."
+                        "The booked slot is no longer reserved "
+                        + "or is under maintenance."
                 );
                 return;
             }
 
-            // IMPORTANT: Actual parking timer starts NOW
             LocalDateTime entryTime = LocalDateTime.now();
 
-            String ticketId = "SP" + ticketCounter++;
+            String ticketId = "SP" + System.currentTimeMillis();
 
             ParkingTicket ticket = new ParkingTicket(
                     ticketId,
@@ -107,12 +104,22 @@ public class EntryService {
                     entryTime
             );
 
-            // Save ticket and related information in memory
+            // IMPORTANT: Save ticket in MySQL
+            boolean saved = ticketDAO.saveTicket(ticket);
+
+            if (!saved) {
+                System.out.println(
+                        "Vehicle entry failed because ticket "
+                        + "could not be saved in the database."
+                );
+                return;
+            }
+
+            // Keep in-memory information for existing methods
             activeTickets.add(ticket);
             ticketVehicleTypes.put(ticketId, vehicleType);
             ticketBookings.put(ticketId, booking);
 
-            // Update booking status
             booking.setStatus("ACTIVE");
 
             System.out.println(
@@ -135,31 +142,25 @@ public class EntryService {
         }
     }
 
-    // GET ALL PARKING TICKETS
     public static List<ParkingTicket> getActiveTickets() {
-
         return new ArrayList<>(activeTickets);
     }
 
-    // FIND ACTIVE TICKET
+    // Search active ticket in MySQL
     public static ParkingTicket findActiveTicket(String vehicleNumber)
             throws InvalidTicketException {
 
         if (vehicleNumber == null || vehicleNumber.trim().isEmpty()) {
-
             throw new InvalidTicketException(
                     "Vehicle number cannot be empty."
             );
         }
 
-        for (ParkingTicket ticket : activeTickets) {
+        ParkingTicket ticket =
+                ticketDAO.getActiveTicketByVehicleNumber(vehicleNumber);
 
-            if (ticket.getVehicleNumber().equalsIgnoreCase(
-                    vehicleNumber.trim())
-                    && ticket.getStatus().equalsIgnoreCase("ACTIVE")) {
-
-                return ticket;
-            }
+        if (ticket != null) {
+            return ticket;
         }
 
         throw new InvalidTicketException(
@@ -167,17 +168,23 @@ public class EntryService {
         );
     }
 
-    // GET VEHICLE TYPE
     public static String getVehicleType(ParkingTicket ticket) {
 
         if (ticket == null) {
             return null;
         }
 
-        return ticketVehicleTypes.get(ticket.getTicketId());
+        String type = ticketVehicleTypes.get(ticket.getTicketId());
+
+        if (type == null) {
+            type = ticketDAO.getVehicleTypeByRegistrationNumber(
+                    ticket.getVehicleNumber()
+            );
+        }
+
+        return type;
     }
 
-    // COMPLETE THE RELATED BOOKING AFTER EXIT
     public static void completeBooking(String ticketId) {
 
         Booking booking = ticketBookings.get(ticketId);
