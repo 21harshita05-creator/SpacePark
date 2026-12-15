@@ -43,3 +43,13 @@ SHOW TABLES;
 DESCRIBE users;
 
 SELECT * FROM users;
+
+CREATE TABLE IF NOT EXISTS payments (
+    payment_id VARCHAR(50) PRIMARY KEY,
+    ticket_id VARCHAR(50) NOT NULL,
+    amount DOUBLE NOT NULL,
+    payment_method VARCHAR(50) NOT NULL,
+    payment_status VARCHAR(30) NOT NULL,
+    payment_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
